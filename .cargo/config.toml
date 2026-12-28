@@ -1,0 +1,6 @@
+# Android 15 以降の端末は 16 KB のページに揃えた共有ライブラリを求める。NDK r27 では明示が要る
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
