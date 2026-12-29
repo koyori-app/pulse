@@ -30,7 +30,13 @@ fn mentions_from_json(json: &[u8]) -> HashMap<String, MentionedUser> {
                 "gone" => MentionStatus::Gone,
                 _ => MentionStatus::Unknown,
             };
-            (id.to_ascii_lowercase(), MentionedUser { status, name: user.name })
+            (
+                id.to_ascii_lowercase(),
+                MentionedUser {
+                    status,
+                    name: user.name,
+                },
+            )
         })
         .collect()
 }
@@ -54,7 +60,9 @@ pub unsafe extern "C" fn pulse_parse(
 ) -> *mut c_char {
     let result = catch_unwind(AssertUnwindSafe(|| {
         let source = std::str::from_utf8(bytes(source, source_len)).ok()?;
-        let options = Options { mentions: mentions_from_json(bytes(mentions_json, mentions_len)) };
+        let options = Options {
+            mentions: mentions_from_json(bytes(mentions_json, mentions_len)),
+        };
         // JSON の文字列は NUL を `\u0000` と書くので、CString にできる
         CString::new(to_json(&parse(source, &options), false)).ok()
     }));
@@ -91,7 +99,12 @@ mod tests {
 
     fn call(source: &[u8], mentions: &[u8]) -> Option<String> {
         unsafe {
-            let json = pulse_parse(source.as_ptr(), source.len(), mentions.as_ptr(), mentions.len());
+            let json = pulse_parse(
+                source.as_ptr(),
+                source.len(),
+                mentions.as_ptr(),
+                mentions.len(),
+            );
             if json.is_null() {
                 return None;
             }
@@ -104,15 +117,22 @@ mod tests {
     #[test]
     fn returns_the_document_tree_as_json() {
         let json = call("**太字** ENG-1".as_bytes(), b"").unwrap();
-        assert!(json.contains(r#""bold":true"#) && json.contains(r#""key":"ENG""#), "{json}");
+        assert!(
+            json.contains(r#""bold":true"#) && json.contains(r#""key":"ENG""#),
+            "{json}"
+        );
     }
 
     #[test]
     fn reads_the_mention_table_the_api_returns() {
         let id = "0123abcd-0123-4abc-8def-0123456789ab";
-        let mentions = format!(r#"{{"{id}": {{"status": "outside", "name": "ren", "avatar_url": null}}}}"#);
+        let mentions =
+            format!(r#"{{"{id}": {{"status": "outside", "name": "ren", "avatar_url": null}}}}"#);
         let json = call(format!("<@{id}>").as_bytes(), mentions.as_bytes()).unwrap();
-        assert!(json.contains(r#""status":"outside""#) && json.contains(r#""name":"ren""#), "{json}");
+        assert!(
+            json.contains(r#""status":"outside""#) && json.contains(r#""name":"ren""#),
+            "{json}"
+        );
     }
 
     #[test]

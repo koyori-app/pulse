@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        with:
+          targets: x86_64-linux-android, aarch64-linux-android
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      # runner に入っている NDK を使う
+      - name: Build libkoyori_pulse_core.so
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t x86_64 -t arm64-v8a -o libs build --release -p koyori-pulse-core --lib
+
+      # Android 15 以降の 16 KB ページの端末で読み込めること(.cargo/config.toml の指定が効いていること)
+      - name: Check 16 KB page alignment and exported symbols
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for abi in x86_64 arm64-v8a; do
+            so="libs/$abi/libkoyori_pulse_core.so"
+            echo "== $so"
+            "$bin/llvm-readelf" -lW "$so" | grep LOAD
+            if "$bin/llvm-readelf" -lW "$so" | grep LOAD | grep -qvE '0x4000[[:space:]]*$'; then
+              echo "::error file=.cargo/config.toml::$so の LOAD が 16 KB 境界に揃っていない"
+              exit 1
+            fi
+            for symbol in pulse_parse pulse_free; do
+              "$bin/llvm-nm" -D --defined-only "$so" | grep -qw "$symbol" || {
+                echo "::error::$so に $symbol が無い"
+                exit 1
+              }
+            done
+          done
+
+      - name: Upload Android libraries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: koyori-pulse-core-android
+          path: libs/
+          if-no-files-found: error

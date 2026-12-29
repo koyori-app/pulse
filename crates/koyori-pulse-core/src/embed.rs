@@ -29,24 +29,36 @@ pub fn provider(href: &str) -> Option<EmbedProvider> {
     }
     let host = url.host_str()?.to_ascii_lowercase();
     let host = host.strip_prefix("www.").unwrap_or(&host);
-    let segments: Vec<String> =
-        url.path().split('/').filter(|s| !s.is_empty()).map(decode_segment).collect::<Option<_>>()?;
+    let segments: Vec<String> = url
+        .path()
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(decode_segment)
+        .collect::<Option<_>>()?;
     let segment = |i: usize| segments.get(i).map(String::as_str);
 
     // Web 版と同じ順に試す
     let figma = host == "figma.com"
-        && matches!(segment(0), Some("file" | "design" | "proto" | "board" | "slides"))
+        && matches!(
+            segment(0),
+            Some("file" | "design" | "proto" | "board" | "slides")
+        )
         && segment(1).is_some();
     let checks = [
         (youtube(&url, host, &segments), EmbedProvider::Youtube),
         (vimeo(host, &segments), EmbedProvider::Vimeo),
         (x(host, &segments), EmbedProvider::X),
         (figma, EmbedProvider::Figma),
-        (google_maps(&url, host, &segments), EmbedProvider::GoogleMaps),
+        (
+            google_maps(&url, host, &segments),
+            EmbedProvider::GoogleMaps,
+        ),
         (spotify(host, &segments), EmbedProvider::Spotify),
         (codepen(host, &segments), EmbedProvider::Codepen),
     ];
-    checks.into_iter().find_map(|(matched, provider)| matched.then_some(provider))
+    checks
+        .into_iter()
+        .find_map(|(matched, provider)| matched.then_some(provider))
 }
 
 /// JS の `\w`(ASCII の英数字と `_`)
@@ -60,7 +72,9 @@ fn all(text: &str, test: impl Fn(char) -> bool) -> bool {
 
 /// クエリの最初の値(JS の `searchParams.get`)。キーが無ければ `None`、値が空なら `Some("")`
 fn query(url: &Url, key: &str) -> Option<String> {
-    url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned())
+    url.query_pairs()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
 }
 
 fn youtube(url: &Url, host: &str, segments: &[String]) -> bool {
@@ -85,23 +99,33 @@ fn vimeo(host: &str, segments: &[String]) -> bool {
     if host != "vimeo.com" || segments.len() > 2 {
         return false;
     }
-    let Some(id) = segments.first() else { return false };
+    let Some(id) = segments.first() else {
+        return false;
+    };
     if !all(id, |c| c.is_ascii_digit()) {
         return false;
     }
-    segments.get(1).is_none_or(|hash| all(hash, |c| c.is_ascii_digit() || ('a'..='f').contains(&c)))
+    segments
+        .get(1)
+        .is_none_or(|hash| all(hash, |c| c.is_ascii_digit() || ('a'..='f').contains(&c)))
 }
 
 fn x(host: &str, segments: &[String]) -> bool {
-    matches!(host, "x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com")
-        && segments.first().is_some()
+    matches!(
+        host,
+        "x.com" | "twitter.com" | "mobile.twitter.com" | "mobile.x.com"
+    ) && !segments.is_empty()
         && segments.get(1).map(String::as_str) == Some("status")
-        && segments.get(2).is_some_and(|id| all(id, |c| c.is_ascii_digit()))
+        && segments
+            .get(2)
+            .is_some_and(|id| all(id, |c| c.is_ascii_digit()))
 }
 
 /// `google.com`・`google.co.jp` など(`^google\.[a-z]{2,3}(?:\.[a-z]{2})?$`)
 fn is_google_host(host: &str) -> bool {
-    let Some(rest) = host.strip_prefix("google.") else { return false };
+    let Some(rest) = host.strip_prefix("google.") else {
+        return false;
+    };
     let mut parts = rest.split('.');
     let lower = |part: &str, sizes: std::ops::RangeInclusive<usize>| {
         sizes.contains(&part.len()) && part.chars().all(|c| c.is_ascii_lowercase())
@@ -131,8 +155,13 @@ fn starts_with_coordinates(segment: &str) -> bool {
         }
         Some(rest)
     }
-    let Some(rest) = segment.strip_prefix('@') else { return false };
-    number(rest).and_then(|rest| rest.strip_prefix(',')).and_then(number).is_some()
+    let Some(rest) = segment.strip_prefix('@') else {
+        return false;
+    };
+    number(rest)
+        .and_then(|rest| rest.strip_prefix(','))
+        .and_then(number)
+        .is_some()
 }
 
 fn google_maps(url: &Url, host: &str, segments: &[String]) -> bool {
@@ -143,7 +172,11 @@ fn google_maps(url: &Url, host: &str, segments: &[String]) -> bool {
     if !is_maps_host && segments.first().map(String::as_str) != Some("maps") {
         return false;
     }
-    let rest = if is_maps_host { segments } else { &segments[1..] };
+    let rest = if is_maps_host {
+        segments
+    } else {
+        &segments[1..]
+    };
     // 場所を表すものが 1 つでもあれば埋め込める。クエリは、空でも「ある」ものとして先に採る(JS の `??` と同じ)
     let mut place = query(url, "q").or_else(|| query(url, "query"));
     if place.is_none() && rest.first().map(String::as_str) == Some("place") {
@@ -161,17 +194,32 @@ fn spotify(host: &str, segments: &[String]) -> bool {
     }
     // 先頭の `intl-ja` などは読み飛ばす(`^intl-[a-z-]+$`、大文字小文字は問わない)
     let is_locale = |segment: &String| {
-        segment.len() > 5 && segment[..5].eq_ignore_ascii_case("intl-") && all(&segment[5..], |c| c.is_ascii_alphabetic() || c == '-')
+        segment.len() > 5
+            && segment[..5].eq_ignore_ascii_case("intl-")
+            && all(&segment[5..], |c| c.is_ascii_alphabetic() || c == '-')
     };
-    let parts = if segments.first().is_some_and(is_locale) { &segments[1..] } else { segments };
-    matches!(parts.first().map(String::as_str), Some("track" | "album" | "playlist" | "episode" | "show" | "artist"))
-        && parts.get(1).is_some_and(|id| id.len() == 22 && id.chars().all(|c| c.is_ascii_alphanumeric()))
+    let parts = if segments.first().is_some_and(is_locale) {
+        &segments[1..]
+    } else {
+        segments
+    };
+    matches!(
+        parts.first().map(String::as_str),
+        Some("track" | "album" | "playlist" | "episode" | "show" | "artist")
+    ) && parts
+        .get(1)
+        .is_some_and(|id| id.len() == 22 && id.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 fn codepen(host: &str, segments: &[String]) -> bool {
     host == "codepen.io"
-        && segments.first().is_some_and(|user| all(user, |c| is_word(c) || c == '-'))
-        && matches!(segments.get(1).map(String::as_str), Some("pen" | "full" | "details"))
+        && segments
+            .first()
+            .is_some_and(|user| all(user, |c| is_word(c) || c == '-'))
+        && matches!(
+            segments.get(1).map(String::as_str),
+            Some("pen" | "full" | "details")
+        )
         && segments.get(2).is_some_and(|id| all(id, is_word))
 }
 
@@ -200,19 +248,46 @@ mod tests {
     #[test]
     fn recognises_each_service() {
         let cases = [
-            ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", EmbedProvider::Youtube),
+            (
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                EmbedProvider::Youtube,
+            ),
             ("https://youtu.be/dQw4w9WgXcQ?t=90", EmbedProvider::Youtube),
-            ("https://www.youtube.com/shorts/dQw4w9WgXcQ", EmbedProvider::Youtube),
+            (
+                "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+                EmbedProvider::Youtube,
+            ),
             ("https://vimeo.com/76979871", EmbedProvider::Vimeo),
             ("https://vimeo.com/76979871/0a1b2c", EmbedProvider::Vimeo),
             ("https://x.com/koyori/status/1234567890", EmbedProvider::X),
-            ("https://twitter.com/koyori/status/1234567890/photo/1", EmbedProvider::X),
-            ("https://www.figma.com/design/abc123/Name", EmbedProvider::Figma),
-            ("https://www.google.com/maps/place/Tokyo+Tower", EmbedProvider::GoogleMaps),
-            ("https://www.google.co.jp/maps/@35.68,139.76,15z", EmbedProvider::GoogleMaps),
-            ("https://maps.google.com/?q=Tokyo", EmbedProvider::GoogleMaps),
-            ("https://open.spotify.com/intl-ja/track/4uLU6hMCjMI75M1A2tKUQC", EmbedProvider::Spotify),
-            ("https://codepen.io/koyori/pen/abcDEF", EmbedProvider::Codepen),
+            (
+                "https://twitter.com/koyori/status/1234567890/photo/1",
+                EmbedProvider::X,
+            ),
+            (
+                "https://www.figma.com/design/abc123/Name",
+                EmbedProvider::Figma,
+            ),
+            (
+                "https://www.google.com/maps/place/Tokyo+Tower",
+                EmbedProvider::GoogleMaps,
+            ),
+            (
+                "https://www.google.co.jp/maps/@35.68,139.76,15z",
+                EmbedProvider::GoogleMaps,
+            ),
+            (
+                "https://maps.google.com/?q=Tokyo",
+                EmbedProvider::GoogleMaps,
+            ),
+            (
+                "https://open.spotify.com/intl-ja/track/4uLU6hMCjMI75M1A2tKUQC",
+                EmbedProvider::Spotify,
+            ),
+            (
+                "https://codepen.io/koyori/pen/abcDEF",
+                EmbedProvider::Codepen,
+            ),
         ];
         for (url, expected) in cases {
             assert_eq!(provider(url), Some(expected), "{url}");

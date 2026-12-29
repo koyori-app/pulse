@@ -137,11 +137,18 @@ pub enum MediaKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Link {
-    Url { url: String },
+    Url {
+        url: String,
+    },
     /// 本文中の `KEY-N`。同じテナントのそのタスクを開く
-    Task { key: String, number: String },
+    Task {
+        key: String,
+        number: String,
+    },
     /// Drive のファイル(`/v1/drive/files/{id}/content`)。クライアントが自分の API の場所から取りに行く
-    DriveFile { file_id: String },
+    DriveFile {
+        file_id: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
